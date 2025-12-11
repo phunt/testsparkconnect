@@ -38,7 +38,7 @@ We use a custom image to ensure we have the necessary dependencies for Spark 4.0
 **File:** `docker/Dockerfile`
 
 ```dockerfile
-FROM python:3.11-slim-bookworm
+FROM python:3.14-slim-bookworm
 
 # Install Java 17 (Required for Spark 4.0) and system utilities
 RUN apt-get update && \
@@ -57,9 +57,8 @@ ENV PYTHONPATH=$SPARK_HOME/python
 # Log4j configuration for structured logging (New in Spark 4.0)
 ENV SPARK_NO_DAEMONIZE=true
 
-# Install Spark 4.0 (Preview/Latest)
-# Note: In a real scenario, verify the specific URL for 4.0.0 releases.
-ARG SPARK_VERSION=4.0.0-preview2
+# Install Spark 4.0.1
+ARG SPARK_VERSION=4.0.1
 RUN curl -L https://archive.apache.org/dist/spark/spark-${SPARK_VERSION}/spark-${SPARK_VERSION}-bin-hadoop3.tgz -o spark.tgz && \
     tar -xf spark.tgz && \
     mv spark-${SPARK_VERSION}-bin-hadoop3 /opt/spark && \
@@ -99,7 +98,7 @@ services:
     # Enable Structured Logging (JSON) which is a key Spark 4.0 feature
     command: >
       /opt/spark/sbin/start-connect-server.sh 
-      --packages org.apache.spark:spark-connect_2.13:4.0.0-preview2
+      --packages org.apache.spark:spark-connect_2.13:4.0.1
       --conf spark.driver.bindAddress=0.0.0.0
       --conf spark.log.structuredLogging.enabled=true
     volumes:
@@ -120,11 +119,14 @@ On your local Mac, we will set up a pure Python environment. Note: You do not ne
 
 We will use `uv` or `pip` to install the client libraries. Spark 4.0 introduces the `pyspark-client` package (if available) or the standard `pyspark` package with connect extras.
 
+**Important:** The Python version in your local environment MUST match the Python version in the Docker container. PySpark 4.0 enforces strict version matching to prevent serialization issues. In this tutorial, we use Python 3.14 in both environments.
+
 **File:** `requirements.txt`
 
 ```text
-pyspark==4.0.0.dev2  # Or specific 4.0 preview version
+pyspark==4.0.1
 grpcio-tools
+grpcio-status
 pandas
 pyarrow
 plotly               # For Spark 4.0 native plotting
@@ -136,7 +138,7 @@ Setup Commands:
 
 ```bash
 # Create venv
-python3.11 -m venv .venv
+python3.14 -m venv .venv
 source .venv/bin/activate
 
 # Install dependencies
@@ -230,7 +232,11 @@ class SyntheticSource(DataSource):
         return "synthetic_data"
 
     def schema(self):
-        return StructType()
+        # Define schema matching the data being returned
+        return StructType([
+            StructField("id", StringType(), True),
+            StructField("value", IntegerType(), True)
+        ])
 
     def reader(self, schema: StructType):
         return SyntheticReader(schema, self.options)
@@ -326,7 +332,45 @@ You will see JSON-formatted logs instead of plain text.
 
 This allows you to parse logs programmatically to understand exactly which notebook cell triggered which job on the server.
 
-## 7. Cleaning Up
+## 7. Troubleshooting
+
+### Python Version Mismatch
+
+If you encounter an error like:
+
+```
+[PYTHON_VERSION_MISMATCH] Python in worker has different version: 3.11 than that in driver: 3.14
+```
+
+This means your local Python version doesn't match the Docker container's Python version. To fix:
+
+1. Check your local Python version: `python --version`
+2. Update the Dockerfile to use the same Python version (e.g., `FROM python:3.14-slim-bookworm`)
+3. Rebuild the Docker container:
+   ```bash
+   docker-compose down
+   docker-compose build --no-cache
+   docker-compose up -d
+   ```
+
+### Python Data Source Schema Errors
+
+If your custom Python Data Source fails with an `AnalysisException`, ensure that:
+
+1. The `schema()` method returns a proper `StructType` that matches the data you're yielding in the `read()` method
+2. The field types match exactly (e.g., if you yield a string, the schema should have `StringType()`)
+
+Example of correct schema definition:
+
+```python
+def schema(self):
+    return StructType([
+        StructField("id", StringType(), True),
+        StructField("value", IntegerType(), True)
+    ])
+```
+
+## 8. Cleaning Up
 
 When finished, simply stop the session. Unlike legacy Spark, this does not kill the server process, it just closes the gRPC session.
 

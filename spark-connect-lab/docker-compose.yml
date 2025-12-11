@@ -1,0 +1,19 @@
+services:
+  spark-connect:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    container_name: spark-4-server
+    ports:
+      - "15002:15002" # Spark Connect gRPC
+      - "4040:4040"   # Spark UI
+    environment:
+      - SPARK_LOCAL_IP=0.0.0.0
+    # Enable Structured Logging (JSON) which is a key Spark 4.0 feature
+    command: >
+      /opt/spark/sbin/start-connect-server.sh 
+      --packages org.apache.spark:spark-connect_2.13:4.0.1
+      --conf spark.driver.bindAddress=0.0.0.0
+      --conf spark.log.structuredLogging.enabled=true
+    volumes:
+      - ./data:/opt/spark/data

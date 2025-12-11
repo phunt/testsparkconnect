@@ -1,0 +1,8 @@
+pyspark==4.0.1
+grpcio-tools
+grpcio-status
+pandas
+pyarrow
+plotly               # For Spark 4.0 native plotting
+jupyterlab
+ipykernel
